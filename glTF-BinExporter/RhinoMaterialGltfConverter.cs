@@ -140,7 +140,7 @@ namespace glTF_BinExporter
             {
                 try
                 {
-                    material.EmissiveTexture = AddTexture(emissiveTexture.FileReference.FullPath);
+                    material.EmissiveTexture = AddTexture(emissiveTexture.FileReference.FullPath, true);
 
                     float emissionMultiplier = 1.0f;
 
@@ -221,7 +221,7 @@ namespace glTF_BinExporter
             {
                 try
                 {
-                    clearcoat.ClearcoatTexture = AddTexture(clearcoatTexture.FileReference.FullPath);
+                    clearcoat.ClearcoatTexture = AddTexture(clearcoatTexture.FileReference.FullPath, false);
                     clearcoat.ClearcoatFactor = GetTextureWeight(clearcoatTexture);
 
                 }
@@ -240,7 +240,7 @@ namespace glTF_BinExporter
             {
                 try
                 {
-                    clearcoat.ClearcoatRoughnessTexture = AddTexture(clearcoatRoughessTexture.FileReference.FullPath);
+                    clearcoat.ClearcoatRoughnessTexture = AddTexture(clearcoatRoughessTexture.FileReference.FullPath, false);
                     clearcoat.ClearcoatRoughnessFactor = GetTextureWeight(clearcoatRoughessTexture);
                 }
                 catch (Exception e)
@@ -333,7 +333,7 @@ namespace glTF_BinExporter
                 }
             }
 
-            int textureIndex = GetTextureFromBitmap(final);
+            int textureIndex = GetTextureFromBitmap(final, false, channel == RgbaChannel.Alpha);
 
             glTFLoader.Schema.TextureInfo textureInfo = new glTFLoader.Schema.TextureInfo()
             {
@@ -355,11 +355,11 @@ namespace glTF_BinExporter
                 case RgbaChannel.Alpha:
                     return Color.FromArgb(i, 0, 0, 0);
                 case RgbaChannel.Red:
-                    return Color.FromArgb(0, i, 0, 0);
+                    return Color.FromArgb(255, i, 0, 0);
                 case RgbaChannel.Green:
-                    return Color.FromArgb(0, 0, i, 0);
+                    return Color.FromArgb(255, 0, i, 0);
                 case RgbaChannel.Blue:
-                    return Color.FromArgb(0, 0, 0, i);
+                    return Color.FromArgb(255, 0, 0, i);
             }
 
             return Color.FromArgb(i, i, i, i);
@@ -463,7 +463,7 @@ namespace glTF_BinExporter
             return texture.IsLinear();
         }
 
-        glTFLoader.Schema.TextureInfo CombineBaseColorAndAlphaTexture(RenderTexture baseColorTexture, RenderTexture alphaTexture, bool baseColorDiffuseAlphaForTransparency, Color4f baseColor, bool baseColorLinear, float alpha, out bool hasAlpha, int textureDimension = 1024)
+        glTFLoader.Schema.TextureInfo CombineBaseColorAndAlphaTexture(RenderTexture baseColorTexture, RenderTexture alphaTexture, bool baseColorDiffuseAlphaForTransparency, Color4f baseColor, bool baseColorLinear, float alpha, out bool hasAlpha)
         {
             hasAlpha = false;
 
@@ -489,10 +489,7 @@ namespace glTF_BinExporter
             int width = Math.Max(baseColorWidth, alphaWidth);
             int height = Math.Max(baseColorHeight, alphaHeight);
 
-            bool cappingWidth = width <= 0 || width > textureDimension;
-            bool cappingHeight = height <= 0 || height > textureDimension;
-
-            if(width == 0 || height == 0)
+            if(width <= 0 || height <= 0)
             {
                 RhinoApp.WriteLine($" - Invalid width or height - skipping this material");
                 Console.WriteLine($" - Invalid width or height - skipping this material");
@@ -500,25 +497,16 @@ namespace glTF_BinExporter
                 return null;
             }
 
-            if (cappingWidth || cappingHeight)
+            int cappedWidth = CapDimension(width);
+            int cappedHeight = CapDimension(height);
+
+            if (cappedWidth != width || cappedHeight != height)
             {
-                int ogWidth = width;
-                int ogHeight = height;
+                RhinoApp.WriteLine($" from {width}x{height} to {cappedWidth}x{cappedHeight}");
+                Console.WriteLine($" from {width}x{height} to {cappedWidth}x{cappedHeight}");
 
-                if (cappingWidth)
-                {
-                    width = textureDimension;
-                }
-
-                if (cappingHeight)
-                {
-                    height = textureDimension;
-                }
-
-                RhinoApp.WriteLine($" from {ogWidth}x{ogHeight} to {width}x{height}");
-                Console.WriteLine($" from {ogWidth}x{ogHeight} to {width}x{height}");
-
-
+                width = cappedWidth;
+                height = cappedHeight;
             }
             else
             {
@@ -587,7 +575,7 @@ namespace glTF_BinExporter
 
                     float alphaFinal = baseColor.A * evaluatedAlpha;
 
-                    hasAlpha = hasAlpha || alpha != 1.0f;
+                    hasAlpha = hasAlpha || alphaFinal < 1.0f;
 
                     Color4f colorFinal = new Color4f(baseColorOut.R, baseColorOut.G, baseColorOut.B, alphaFinal);
 
@@ -598,109 +586,17 @@ namespace glTF_BinExporter
             //Testing
             //bitmap.Save(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "out.png"));
 
-            return GetTextureInfoFromBitmap(bitmap);
+            return GetTextureInfoFromBitmap(bitmap, true, hasAlpha);
         }
 
-        private int AddTextureToBuffers(string texturePath)
+        private int AddTextureToBuffers(string texturePath, bool isColor)
         {
-            var image = GetImageFromFile(texturePath);
-
-            int imageIdx = dummy.Images.AddAndReturnIndex(image);
-
-            var texture = new glTFLoader.Schema.Texture()
-            {
-                Source = imageIdx,
-                Sampler = 0
-            };
-
-            return dummy.Textures.AddAndReturnIndex(texture);
+            return GetTextureFromBitmap(new Bitmap(texturePath), isColor, false);
         }
 
-        private glTFLoader.Schema.Image GetImageFromFileText(string fileName)
+        private glTFLoader.Schema.TextureInfo AddTexture(string texturePath, bool isColor)
         {
-            byte[] imageBytes = GetImageBytesFromFile(fileName);
-            Bitmap bitmap = new Bitmap(fileName);
-            var textureBuffer = new glTFLoader.Schema.Buffer()
-            {
-                Uri = Constants.TextBufferHeader + Convert.ToBase64String(imageBytes),
-                ByteLength = imageBytes.Length,
-            };
-
-            int textureBufferIdx = dummy.Buffers.AddAndReturnIndex(textureBuffer);
-
-            var textureBufferView = new glTFLoader.Schema.BufferView()
-            {
-                Buffer = textureBufferIdx,
-                ByteOffset = 0,
-                ByteLength = textureBuffer.ByteLength,
-            };
-            int textureBufferViewIdx = dummy.BufferViews.AddAndReturnIndex(textureBufferView);
-
-            //thl @ SHoP
-            var mimeType_Raw = bitmap.RawFormat;
-            var mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_jpeg;//defaulting to jpg
-
-            if (mimeType_Raw.Equals(ImageFormat.Png))
-                mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_png;
-
-            return new glTFLoader.Schema.Image()
-            {
-                BufferView = textureBufferViewIdx,
-                MimeType = mimeType_Encoded,
-            };
-        }
-
-        private glTFLoader.Schema.Image GetImageFromFile(string fileName)
-        {
-            if (binary)
-            {
-                return GetImageFromFileBinary(fileName);
-            }
-            else
-            {
-                return GetImageFromFileText(fileName);
-            }
-        }
-
-        private glTFLoader.Schema.Image GetImageFromFileBinary(string fileName)
-        {
-            byte[] imageBytes = GetImageBytesFromFile(fileName);
-            int imageBytesOffset = (int)binaryBuffer.Count;
-            binaryBuffer.AddRange(imageBytes);
-
-            var textureBufferView = new glTFLoader.Schema.BufferView()
-            {
-                Buffer = 0,
-                ByteOffset = imageBytesOffset,
-                ByteLength = imageBytes.Length,
-            };
-            int textureBufferViewIdx = dummy.BufferViews.AddAndReturnIndex(textureBufferView);
-
-            //thl @ SHoP
-            Bitmap bitmap = new Bitmap(fileName);
-            var mimeType_Raw = bitmap.RawFormat;
-            var mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_jpeg;//defaulting to jpg
-
-            if (mimeType_Raw.Equals(ImageFormat.Png))
-                mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_png;
-
-            return new glTFLoader.Schema.Image()
-            {
-                BufferView = textureBufferViewIdx,
-                MimeType = mimeType_Encoded,
-            };
-        }
-
-        private byte[] GetImageBytesFromFile(string fileName)
-        {
-            Bitmap bmp = new Bitmap(fileName);
-
-            return GetImageBytes(bmp);
-        }
-
-        private glTFLoader.Schema.TextureInfo AddTexture(string texturePath)
-        {
-            int textureIdx = AddTextureToBuffers(texturePath);
+            int textureIdx = AddTextureToBuffers(texturePath, isColor);
 
             return new glTFLoader.Schema.TextureInfo() { Index = textureIdx, TexCoord = 0 };
         }
@@ -728,12 +624,12 @@ namespace glTF_BinExporter
                 bmp = Rhino.BitmapExtensions.ConvertToNormalMap(bmp, true, out pZ);
             }
 
-            return GetTextureFromBitmap(bmp);
+            return GetTextureFromBitmap(bmp, false, false);
         }
 
         private glTFLoader.Schema.MaterialOcclusionTextureInfo AddTextureOcclusion(Rhino.DocObjects.Texture texture)
         {
-            int textureIdx = AddTextureToBuffers(texture.FileReference.FullPath);
+            int textureIdx = AddTextureToBuffers(texture.FileReference.FullPath, false);
 
             return new glTFLoader.Schema.MaterialOcclusionTextureInfo()
             {
@@ -772,8 +668,8 @@ namespace glTF_BinExporter
                 renderTextureRoughness.PixelSize(out rWidth, out rHeight, out int _w1);
             }
 
-            int width = Math.Max(mWidth, rWidth);
-            int height = Math.Max(mHeight, rHeight);
+            int width = CapDimension(Math.Max(mWidth, rWidth));
+            int height = CapDimension(Math.Max(mHeight, rHeight));
 
             TextureEvaluator evalMetal = null;
             TextureEvaluator evalRoughness = null;
@@ -822,12 +718,49 @@ namespace glTF_BinExporter
                 }
             }
 
-            return GetTextureInfoFromBitmap(bitmap);
+            return GetTextureInfoFromBitmap(bitmap, false, false);
         }
 
-        private int GetTextureFromBitmap(Bitmap bitmap)
+        private int CapDimension(int size)
         {
-            var image = GetImageFromBitmap(bitmap);
+            return options.MaxTextureSize > 0 && size > options.MaxTextureSize ? options.MaxTextureSize : size;
+        }
+
+        private Bitmap CapSize(Bitmap bitmap)
+        {
+            int width = CapDimension(bitmap.Width);
+            int height = CapDimension(bitmap.Height);
+
+            if (width == bitmap.Width && height == bitmap.Height)
+            {
+                return bitmap;
+            }
+
+            return new Bitmap(bitmap, new Size(width, height));
+        }
+
+        // isColor: base color or emissive, as opposed to data maps. needsAlpha forces PNG.
+        private ImageFormat GetImageFormat(bool isColor, bool needsAlpha)
+        {
+            if (needsAlpha)
+            {
+                return ImageFormat.Png;
+            }
+
+            switch (options.TextureFormat)
+            {
+                case TextureExportFormat.JpegForAll:
+                    return ImageFormat.Jpeg;
+                case TextureExportFormat.JpegForColor:
+                    return isColor ? ImageFormat.Jpeg : ImageFormat.Png;
+                default:
+                    return ImageFormat.Png;
+            }
+        }
+
+        private int GetTextureFromBitmap(Bitmap bitmap, bool isColor, bool needsAlpha)
+        {
+            var image = GetImageFromBitmap(CapSize(bitmap), GetImageFormat(isColor, needsAlpha));
 
             int imageIdx = dummy.Images.AddAndReturnIndex(image);
 
@@ -840,9 +773,9 @@ namespace glTF_BinExporter
             return dummy.Textures.AddAndReturnIndex(texture);
         }
 
-        private glTFLoader.Schema.TextureInfo GetTextureInfoFromBitmap(Bitmap bitmap)
+        private glTFLoader.Schema.TextureInfo GetTextureInfoFromBitmap(Bitmap bitmap, bool isColor, bool needsAlpha)
         {
-            int textureIdx = GetTextureFromBitmap(bitmap);
+            int textureIdx = GetTextureFromBitmap(bitmap, isColor, needsAlpha);
 
             return new glTFLoader.Schema.TextureInfo()
             {
@@ -851,21 +784,26 @@ namespace glTF_BinExporter
             };
         }
 
-        private glTFLoader.Schema.Image GetImageFromBitmap(Bitmap bitmap)
+        private glTFLoader.Schema.Image GetImageFromBitmap(Bitmap bitmap, ImageFormat format)
         {
             if (binary)
             {
-                return GetImageFromBitmapBinary(bitmap);
+                return GetImageFromBitmapBinary(bitmap, format);
             }
             else
             {
-                return GetImageFromBitmapText(bitmap);
+                return GetImageFromBitmapText(bitmap, format);
             }
         }
 
-        private glTFLoader.Schema.Image GetImageFromBitmapText(Bitmap bitmap)
+        private static glTFLoader.Schema.Image.MimeTypeEnum GetMimeType(ImageFormat format)
         {
-            byte[] imageBytes = GetImageBytes(bitmap);
+            return format.Equals(ImageFormat.Png) ? glTFLoader.Schema.Image.MimeTypeEnum.image_png : glTFLoader.Schema.Image.MimeTypeEnum.image_jpeg;
+        }
+
+        private glTFLoader.Schema.Image GetImageFromBitmapText(Bitmap bitmap, ImageFormat format)
+        {
+            byte[] imageBytes = GetImageBytes(bitmap, format);
 
             var textureBuffer = new glTFLoader.Schema.Buffer();
 
@@ -883,24 +821,16 @@ namespace glTF_BinExporter
             };
             int textureBufferViewIdx = dummy.BufferViews.AddAndReturnIndex(textureBufferView);
 
-            //thl @ SHoP
-            var mimeType_Raw = bitmap.RawFormat;
-            var mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_jpeg;//defaulting to jpg
-
-            if (mimeType_Raw.Equals(ImageFormat.Png))
-                mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_png;
-
-
             return new glTFLoader.Schema.Image()
             {
                 BufferView = textureBufferViewIdx,
-                MimeType = mimeType_Encoded,
+                MimeType = GetMimeType(format),
             };
         }
 
-        private glTFLoader.Schema.Image GetImageFromBitmapBinary(Bitmap bitmap)
+        private glTFLoader.Schema.Image GetImageFromBitmapBinary(Bitmap bitmap, ImageFormat format)
         {
-            byte[] imageBytes = GetImageBytes(bitmap);
+            byte[] imageBytes = GetImageBytes(bitmap, format);
             int imageBytesOffset = (int)binaryBuffer.Count;
             binaryBuffer.AddRange(imageBytes);
 
@@ -913,77 +843,25 @@ namespace glTF_BinExporter
             };
             int textureBufferViewIdx = dummy.BufferViews.AddAndReturnIndex(textureBufferView);
 
-            //thl @ SHoP
-            var mimeType_Raw = bitmap.RawFormat;
-            var mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_jpeg;//defaulting to jpg
-
-            if (mimeType_Raw.Equals(ImageFormat.Png))
-                mimeType_Encoded = glTFLoader.Schema.Image.MimeTypeEnum.image_png;
-
             return new glTFLoader.Schema.Image()
             {
                 BufferView = textureBufferViewIdx,
-                MimeType = mimeType_Encoded,
+                MimeType = GetMimeType(format),
             };
         }
 
-        private byte[] GetImageBytes(Bitmap bitmap)
+        // ImageCodecInfo (JPEG quality) is unavailable in Rhino for Mac, so the platform's default quality is used.
+        private byte[] GetImageBytes(Bitmap bitmap, ImageFormat format)
         {
-
-            //thl @ SHoP - Need to compress the bitmap to jpg to save space
-            ImageCodecInfo bitmapEncoder = JpegCodecInfo; // Helper to get the JPEG encoder
-            if(bitmap.RawFormat.Equals(ImageFormat.Png))
-                bitmapEncoder = PngCodecInfo;
-
-            EncoderParameters encoderParams = new EncoderParameters(1);
-            encoderParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 80L); // Set quality to 80
-
             using (MemoryStream imageStream = new MemoryStream(4096))
             {
-                bitmap.Save(imageStream, bitmapEncoder, encoderParams);//thl @ SHoP
+                bitmap.Save(imageStream, format);
 
                 //Zero pad so its 4 byte aligned
                 long mod = imageStream.Position % 4;
                 imageStream.Write(Constants.Paddings[mod], 0, Constants.Paddings[mod].Length);
 
                 return imageStream.ToArray();
-            }
-        }
-
-        private static ImageCodecInfo GetEncoderInfo(String mimeType)
-        {
-            int j;
-            ImageCodecInfo[] encoders;
-            encoders = ImageCodecInfo.GetImageEncoders();
-            for (j = 0; j < encoders.Length; ++j)
-            {
-                if (encoders[j].MimeType == mimeType)
-                    return encoders[j];
-            }
-            return null;
-        }
-
-        private static ImageCodecInfo _JpegCodecInfo = null;
-        public static ImageCodecInfo JpegCodecInfo
-        {
-            get
-            {
-                if(_JpegCodecInfo == null)
-                    _JpegCodecInfo = GetEncoderInfo("image/jpeg");
-
-                return _JpegCodecInfo;
-            }
-        }
-
-        private static ImageCodecInfo _PngCodecInfo = null;
-        public static ImageCodecInfo PngCodecInfo
-        {
-            get
-            {
-                if (_PngCodecInfo == null)
-                    _PngCodecInfo = GetEncoderInfo("image/png");
-
-                return _PngCodecInfo;
             }
         }
 

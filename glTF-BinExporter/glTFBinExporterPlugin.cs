@@ -16,6 +16,13 @@ namespace glTF_BinExporter
         Surface = 1,
     }
 
+    public enum TextureExportFormat : int
+    {
+        Png = 0,
+        JpegForColor = 1,
+        JpegForAll = 2,
+    }
+
     public class glTFBinExporterPlugin : Rhino.PlugIns.FileExportPlugIn
     {
         public static glTFBinExporterPlugin Instance { get; private set; }
@@ -260,6 +267,25 @@ namespace glTF_BinExporter
             set => Instance.Settings.SetBool(FlipMirroredNormalsDialogKey, value);
         }
 
+        private const string textureFormatKey = "TextureFormat";
+        public const TextureExportFormat TextureFormatDefault = TextureExportFormat.JpegForColor;
+
+        public static TextureExportFormat TextureFormat
+        {
+            get => (TextureExportFormat)Instance.Settings.GetInteger(textureFormatKey, (int)TextureFormatDefault);
+            set => Instance.Settings.SetInteger(textureFormatKey, (int)value);
+        }
+
+        // 0 means no limit
+        private const string maxTextureSizeKey = "MaxTextureSize";
+        public const int MaxTextureSizeDefault = 1024;
+
+        public static int MaxTextureSize
+        {
+            get => Instance.Settings.GetInteger(maxTextureSizeKey, MaxTextureSizeDefault);
+            set => Instance.Settings.SetInteger(maxTextureSizeKey, value);
+        }
+
         public static float ScaleFactor
         {
             get => GlTFUtils.UnitConversionFactor;
@@ -290,6 +316,9 @@ namespace glTF_BinExporter
                 DracoQuantizationBitsPosition = DracoQuantizationBitsPosition,
                 DracoQuantizationBitsNormal = DracoQuantizationBitsNormal,
                 DracoQuantizationBitsTexture = DracoQuantizationBitsTexture,
+
+                TextureFormat = TextureFormat,
+                MaxTextureSize = MaxTextureSize,
             };
         }
 

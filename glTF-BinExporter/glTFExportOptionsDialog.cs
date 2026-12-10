@@ -37,6 +37,15 @@ namespace glTF_BinExporter
     private NumericStepper dracoQuantizationBitsInputNormal = new NumericStepper() { DecimalPlaces = 0, MinValue = 8, MaxValue = 32 };
     private NumericStepper dracoQuantizationBitsInputTexture = new NumericStepper() { DecimalPlaces = 0, MinValue = 8, MaxValue = 32 };
 
+    private GroupBox textureFormatBox = new GroupBox();
+    private RadioButtonList textureFormat = new RadioButtonList() { Orientation = Orientation.Vertical };
+
+    // Slider positions map to these sizes; 0 means no limit
+    private static readonly int[] MaxTextureSizes = { 512, 1024, 2048, 0 };
+    private GroupBox maxTextureSizeBox = new GroupBox();
+    private Slider maxTextureSize = new Slider();
+    private Label maxTextureSizeLabel = new Label();
+
     private Button cancelButton = new Button();
     private Button okButton = new Button();
 
@@ -104,6 +113,32 @@ namespace glTF_BinExporter
 
       dracoQuantizationBitsLabel.Text = Rhino.UI.Localization.LocalizeString("Quantization", 17);
 
+      textureFormatBox.Text = Rhino.UI.Localization.LocalizeString("Texture format", 30);
+      textureFormat.Items.Add(Rhino.UI.Localization.LocalizeString("PNG for all", 31));
+      textureFormat.Items.Add(Rhino.UI.Localization.LocalizeString("JPEG for color, PNG for maps", 32));
+      textureFormat.Items.Add(Rhino.UI.Localization.LocalizeString("JPEG for all, PNG where alpha is required", 33));
+      textureFormatBox.Content = new TableLayout()
+      {
+        Padding = DefaultPadding,
+        Spacing = DefaultSpacing,
+        Rows = { new TableRow(textureFormat) }
+      };
+
+      maxTextureSizeBox.Text = Rhino.UI.Localization.LocalizeString("Max texture size", 34);
+      maxTextureSizeLabel.TextAlignment = TextAlignment.Left;
+
+      maxTextureSize.SnapToTick = true;
+      maxTextureSize.TickFrequency = 1;
+      maxTextureSize.MinValue = 0;
+      maxTextureSize.MaxValue = MaxTextureSizes.Length - 1;
+
+      maxTextureSizeBox.Content = new TableLayout()
+      {
+        Padding = DefaultPadding,
+        Spacing = DefaultSpacing,
+        Rows = { new TableRow(maxTextureSize, maxTextureSizeLabel) }
+      };
+
       cancelButton.Text = Rhino.UI.Localization.LocalizeString("Cancel", 18);
 
       okButton.Text = Rhino.UI.Localization.LocalizeString("Ok", 19);
@@ -116,6 +151,8 @@ namespace glTF_BinExporter
       exportMaterials.CheckedChanged += ExportMaterials_CheckedChanged;
 
       useSubdControlNet.CheckedChanged += UseSubdControlNet_CheckedChanged;
+
+      maxTextureSize.ValueChanged += (sender, e) => UpdateMaxTextureSizeLabel();
 
       cancelButton.Click += CancelButton_Click;
       okButton.Click += OkButton_Click;
@@ -204,6 +241,24 @@ namespace glTF_BinExporter
 
       tabControl.Pages.Add(meshPage);
 
+      TabPage texturesPage = new TabPage()
+      {
+        Text = Rhino.UI.Localization.LocalizeString("Textures", 29),
+        Content = new TableLayout()
+        {
+          Padding = DefaultPadding,
+          Spacing = DefaultSpacing,
+          Rows =
+          {
+            new TableRow(textureFormatBox),
+            new TableRow(maxTextureSizeBox),
+            null,
+          },
+        },
+      };
+
+      tabControl.Pages.Add(texturesPage);
+
       TabPage compressionPage = new TabPage()
       {
         Text = Rhino.UI.Localization.LocalizeString("Compression", 27),
@@ -273,6 +328,19 @@ namespace glTF_BinExporter
       dracoQuantizationBitsInputPosition.Value = glTFBinExporterPlugin.DracoQuantizationBitsPosition;
       dracoQuantizationBitsInputNormal.Value = glTFBinExporterPlugin.DracoQuantizationBitsNormal;
       dracoQuantizationBitsInputTexture.Value = glTFBinExporterPlugin.DracoQuantizationBitsTexture;
+
+      int formatIndex = (int)glTFBinExporterPlugin.TextureFormat;
+      textureFormat.SelectedIndex = formatIndex >= 0 && formatIndex < textureFormat.Items.Count ? formatIndex : (int)glTFBinExporterPlugin.TextureFormatDefault;
+
+      int sizeIndex = Array.IndexOf(MaxTextureSizes, glTFBinExporterPlugin.MaxTextureSize);
+      maxTextureSize.Value = sizeIndex >= 0 ? sizeIndex : Array.IndexOf(MaxTextureSizes, glTFBinExporterPlugin.MaxTextureSizeDefault);
+      UpdateMaxTextureSizeLabel();
+    }
+
+    private void UpdateMaxTextureSizeLabel()
+    {
+      int size = MaxTextureSizes[maxTextureSize.Value];
+      maxTextureSizeLabel.Text = size == 0 ? Rhino.UI.Localization.LocalizeString("No limit", 35) : $"{size} px";
     }
 
     private void DialogToOptions()
@@ -301,6 +369,9 @@ namespace glTF_BinExporter
       glTFBinExporterPlugin.DracoQuantizationBitsPosition = (int)dracoQuantizationBitsInputPosition.Value;
       glTFBinExporterPlugin.DracoQuantizationBitsNormal = (int)dracoQuantizationBitsInputNormal.Value;
       glTFBinExporterPlugin.DracoQuantizationBitsTexture = (int)dracoQuantizationBitsInputTexture.Value;
+
+      glTFBinExporterPlugin.TextureFormat = (TextureExportFormat)textureFormat.SelectedIndex;
+      glTFBinExporterPlugin.MaxTextureSize = MaxTextureSizes[maxTextureSize.Value];
     }
 
     private bool GetCheckboxValue(CheckBox checkBox)
@@ -338,6 +409,8 @@ namespace glTF_BinExporter
     private void EnableDisableMaterialControls(bool enabled)
     {
       useDisplayColorForUnsetMaterial.Enabled = enabled;
+      textureFormat.Enabled = enabled;
+      maxTextureSize.Enabled = enabled;
     }
 
     private void UseSubdControlNet_CheckedChanged(object sender, EventArgs e)

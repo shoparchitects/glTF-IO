@@ -87,6 +87,8 @@ namespace ExportglTF_SHoP
             exportOptions.ExportMaterials = _exportMaterials;
             exportOptions.ExportLayers = _exportLayers;
             exportOptions.FlipMirroredNormals = _flipMirroredNormals;
+            exportOptions.TextureFormat = TextureExportFormat.JpegForColor;
+            exportOptions.MaxTextureSize = 1024;
 
             bool binary = System.IO.Path.GetExtension(path).ToLower() == ".glb";
             bool ok = glTFBinExporterPlugin.DoExport(path, exportOptions, binary, doc, rhObjects, doc.RenderSettings.LinearWorkflow);

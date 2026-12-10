@@ -26,6 +26,9 @@ namespace glTF_BinExporter
         public int DracoQuantizationBitsNormal = glTFBinExporterPlugin.DracoQuantizationBitsNormalDefault;
         public int DracoQuantizationBitsTexture = glTFBinExporterPlugin.DracoQuantizationBitsTextureDefault;
 
+        public TextureExportFormat TextureFormat = glTFBinExporterPlugin.TextureFormatDefault;
+        public int MaxTextureSize = glTFBinExporterPlugin.MaxTextureSizeDefault;
+
         public bool ExportLayers = glTFBinExporterPlugin.ExportLayers;
         //thl@SHoP
         public bool FlipMirroredNormals = glTFBinExporterPlugin.FlipMirroredNormals;
