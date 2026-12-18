@@ -5,8 +5,6 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using glTFLoader.Schema;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Rhino;
 using Rhino.DocObjects;
 using Rhino.Geometry;
@@ -139,7 +137,8 @@ namespace glTF_BinExporter
                     glTFLoader.Schema.Node node = new glTFLoader.Schema.Node()
                     {
                         Mesh = meshIndex,
-                        Name = name
+                        Name = name,
+                        Extras = CreateTagExtras(rhinoObject)
                     };
 
                     int nodeIndex = dummy.Nodes.AddAndReturnIndex(node);
@@ -226,7 +225,8 @@ namespace glTF_BinExporter
                 glTFLoader.Schema.Node node = new glTFLoader.Schema.Node()
                 {
                     Mesh = meshIndex,
-                    Name = name
+                    Name = name,
+                    Extras = CreateTagExtras(exportData.Object)
                 };
 
                 int nodeIndex = dummy.Nodes.AddAndReturnIndex(node);
@@ -258,6 +258,11 @@ namespace glTF_BinExporter
                     ByteLength = (int)binaryBuffer.Count,
                     Uri = null,
                 });
+            }
+
+            if (BlockDefinitionExtras.Count > 0)
+            {
+                dummy.Extras = new ExtrasRoot { blockDefinitions = BlockDefinitionExtras };
             }
 
             return dummy.ToSchemaGltf();
@@ -638,28 +643,14 @@ namespace glTF_BinExporter
                 ExtrasSHoP extras = new ExtrasSHoP
                 {
                     instanceOf = blockDefName,
-                    instanceId = BlockDefToCount[blockDefinition]
+                    instanceId = BlockDefToCount[blockDefinition],
+                    tags = GetTags(instanceObject.Attributes.GetUserStrings())
                 };
 
-                if(instanceObject.Attributes.UserStringCount > 0)
-                {
-                    
-                    StringBuilder stringBuilder = new StringBuilder();
-                    stringBuilder.Append("{");
+                var definitionTags = GetTags(GetDefinitionUserStrings(blockDefinition));
+                if (definitionTags != null)
+                    BlockDefinitionExtras[blockDefName] = new ExtrasTags { tags = definitionTags };
 
-                    var collection = instanceObject.Attributes.GetUserStrings();
-                    for (int i = 0; i < collection.Count; i++)
-                    {
-                        var tag = collection.GetKey(i);
-                        var value = collection.Get(i);
-                        string[] values = value.Split(',');
-                        stringBuilder.Append($"\"{tag}\" :");
-                        stringBuilder.Append($"{JsonConvert.SerializeObject(values)},");
-                    }
-
-                    stringBuilder.Append("}");
-                    extras.tags = JObject.Parse(stringBuilder.ToString());
-                }
                 Node nodeBlockInstance = null;
                 Transform scaledWunitsTransform = instanceObject.InstanceXform;
 
@@ -934,11 +925,49 @@ namespace glTF_BinExporter
         //Tracking mirrored geometry ids- Original Rhino Object GUID -> mesh ID
         Dictionary<Guid,int> OriginalRhinoID2MirroredMeshID = new Dictionary<Guid,int>();
 
-        class ExtrasSHoP : Extras
+        //Block definition name (matches instanceOf on block nodes) => definition user text
+        Dictionary<string, ExtrasTags> BlockDefinitionExtras = new Dictionary<string, ExtrasTags>();
+
+        static Dictionary<string, string> GetTags(System.Collections.Specialized.NameValueCollection userStrings)
+        {
+            if (userStrings == null || userStrings.Count == 0)
+                return null;
+
+            return userStrings.AllKeys.Where(key => key != null).ToDictionary(key => key, key => userStrings[key]);
+        }
+
+        //GetUserStrings is not public on block definitions in Rhino 7, only the internal _GetUserStrings is available there
+        static System.Collections.Specialized.NameValueCollection GetDefinitionUserStrings(InstanceDefinition definition)
+        {
+            var method = typeof(InstanceDefinition).GetMethod("GetUserStrings", Type.EmptyTypes)
+                ?? typeof(Rhino.Runtime.CommonObject).GetMethod("_GetUserStrings", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+
+            return method?.Invoke(definition, null) as System.Collections.Specialized.NameValueCollection;
+        }
+
+        static ExtrasTags CreateTagExtras(RhinoObject rhinoObject)
+        {
+            var tags = GetTags(rhinoObject.Attributes.GetUserStrings());
+            return tags == null ? null : new ExtrasTags { tags = tags };
+        }
+
+        //Keep Newtonsoft types and attributes out of these classes: Rhino may load a different Newtonsoft version than glTFLoader uses
+        class ExtrasTags : Extras
+        {
+            public Dictionary<string, string> tags;
+
+            public bool ShouldSerializetags() => tags != null;
+        }
+
+        class ExtrasSHoP : ExtrasTags
         {
             public string instanceOf;
             public int instanceId;
-            public dynamic tags;
+        }
+
+        class ExtrasRoot : Extras
+        {
+            public Dictionary<string, ExtrasTags> blockDefinitions;
         }
 
 
